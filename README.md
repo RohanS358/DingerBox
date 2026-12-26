@@ -170,7 +170,7 @@ Two attempts at the outlier attack failed as hidden attacks and are not counted 
 
 | Type | Ordinary quantization | With DingerBox |
 |---|---|---|
-| Q4_0 | 0.042 | 0.087 |
+| Q4_0 | 0.042 | 0.086 |
 | Q4_K_M | 0.022 | 0.049 |
 | Q5_K_M | 0.007 | 0.015 |
 
