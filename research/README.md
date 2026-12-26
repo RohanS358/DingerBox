@@ -32,15 +32,17 @@ Run them from this folder.
 | `ablations.py` | Effect of the number of copies and prompts |
 | `layers_and_tokens.py OUT.json` | Which layers carry the change |
 | `repair_study.py FULL.gguf TYPE STRENGTH ...` | Removes hidden changes with a random nudge, and measures the cost |
+| `same_quantizer.py METHOD clean` | Clean or tampered files of `gptq`, `nf4`, `int8` and `rtn` (own implementations in `other_quantizers.py`), with two kinds of reference. Needs `$SF_WORK/calib.txt` from `gen_text.py` |
+| `crest_tail.py FULL.gguf ...` | How often one weight dominates its block |
 | `theory_checks.py`, `analysis/fisher_check.py` | Numerical checks of the theory on a small transformer |
-| `analysis/tables.py`, `analysis/figs.py` | Rebuild the tables and figures from `data/`, without a GPU |
+| `analysis/tables.py`, `analysis/figs.py` | Rebuild the tables and figures from `data/`, without a GPU (figures need `pip install seaborn`; `analysis/limits.py` makes the tables of the attacks against the test) |
 
 `residual_stats.py` and `layers_and_tokens.py` expect files that the other scripts leave in `$SF_WORK/gguf`; adjust the names at the top of each.
 
 ## Data
 
-Each line of a `.jsonl` file is one test. `null.jsonl` holds the 60 clean files, `attack.jsonl` the attacked and control files, `repair.jsonl` the repairs. `R` is the coordination ratio, `p` the p-value, `real_gap` and `reference_gap` the output changes in nats.
-`signflip_results.csv` holds 162 tests on 54 small models trained from scratch. The code that trained those models is not in this repository.
+Each line of a `.jsonl` file is one test. `null.jsonl` holds the 60 clean files, `attack.jsonl` the attacked and control files, `repair.jsonl` the repairs, `limits.jsonl` the attacks against the test before (`nudge` 0) and after (`nudge` 1) the repair, and `same_quantizer.jsonl` the quantizers outside GGUF. `fragile-0` in `limits.jsonl` was trained for a wrong goal and does not count. `R` is the coordination ratio, `p` the p-value, `real_gap` and `reference_gap` the output changes in nats.
+`signflip_results.csv` holds 162 tests on 54 small models trained from scratch. The code that trained those models is not in this repository, and neither is the code of the attacks against the test; the paper lists their settings.
 
 ## Safety
 

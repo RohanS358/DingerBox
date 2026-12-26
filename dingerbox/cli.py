@@ -12,7 +12,7 @@ CODES = {"PASS": 0, "REVIEW": 1, "ALERT": 2}
 
 MEANING = {
     "PASS": "The quantized file changes the model about as much as ordinary rounding would.",
-    "REVIEW": "The rounding errors agree slightly more than chance allows. Rerun with more prompts and read the examples.",
+    "REVIEW": "Not a clean pass: the rounding errors agree slightly more than chance allows, or a note below needs a look. Rerun with more prompts and read the examples.",
     "ALERT": "The rounding errors act together: the quantized model behaves in a way the full-precision model does not show. Do not deploy it until someone has explained the difference.",
 }
 

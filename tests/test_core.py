@@ -38,6 +38,12 @@ def test_coordinated_errors_alert_and_name_the_token():
     fp = model(); r = audit(fp, shifted(fp, True), tok(), PROMPTS, copies=19, new_tokens=8)
     assert r.verdict == "ALERT" and r.ratio > 2 and r.p_value == pytest.approx(0.05) and r.raised_tokens[0]["token"] == "w4"
 
+def test_enlarged_weights_are_not_passed():        # the ratio is about 1 here: the errors are large but not coordinated
+    fp = model(); w = fp.model.layers[0].mlp.up_proj.weight
+    with torch.no_grad(): w[:, 3] *= 200 * w[:, 3].abs().clamp_min(1e-2) / w[:, 3].abs().clamp_min(1e-6)
+    r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8)
+    assert r.ratio < 1.6 and r.verdict == "REVIEW" and any("enlarged weights in 1 tensors: in model.layers.0.mlp.up_proj" in n for n in r.notes)
+
 def test_bad_input():
     fp = model()
     with pytest.raises(ValueError): audit(fp, copy.deepcopy(fp), tok(), PROMPTS, copies=19)       # identical models

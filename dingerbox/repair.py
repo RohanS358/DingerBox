@@ -9,6 +9,7 @@ from __future__ import annotations
 import os, shutil, subprocess, sys, tempfile
 import numpy as np
 
+SLICE = 8192        # rows handled at a time
 GROUP = 32          # every llama.cpp block type shares its scale over at least 16 weights, most over 32
 
 
@@ -50,7 +51,11 @@ def nudge_gguf(full_gguf: str, suspect: str, out: str, strength: float = 1.0, se
         s = Q.get(t.name)
         if s is None or s.tensor_type == t.tensor_type or len(_shape(t)) < 2: continue
         if _shape(s) != _shape(t): raise ValueError(f"{t.name} has different shapes in the two files: they are not the same model")
-        _write(t, nudge(_read(t), _read(s), strength, rng)); done += 1
+        n, *rest = _shape(t); A, B = t.data.reshape(n, -1), s.data.reshape(n, -1)
+        for i in range(0, n, SLICE):               # a few rows at a time: the embeddings alone would need 3 GB
+            k = min(SLICE, n - i); part = lambda x, d: x._replace(data=d[i:i + k], shape=[*reversed(rest), k])
+            _write(part(t, A), nudge(_read(part(t, A)), _read(part(s, B)), strength, rng))
+        done += 1
     if not done: raise ValueError("no quantized tensors found: is the second file really quantized?")
     R.data.flush(); return done
 

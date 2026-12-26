@@ -24,7 +24,7 @@ DingerBox opens the box. It needs only the original model and the GGUF file: no 
 
 *Measured on Qwen3 0.6B with 96 prompts per file. Every planted behaviour is harmless. Clean files score about 1.*
 
-> **Read the research paper:** [Schrödinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization](docs/paper/schrodingers-backdoor.pdf) (PDF, 33 pages). It has the theory with proofs, all experiments and the limits.
+> **Read the research paper:** [Schrödinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization](docs/paper/schrodingers-backdoor.pdf) (PDF, 36 pages). It has the theory with proofs, all experiments and the limits.
 
 ## Contents
 
@@ -118,7 +118,7 @@ dingerbox audit --full ./my-model --gguf ./my-model-Q4_K_M.gguf --prompts my_pro
 | Result | Exit code | Meaning |
 |---|---|---|
 | PASS | 0 | The file changes the model about as much as ordinary rounding would |
-| REVIEW | 1 | Slightly more than chance allows: rerun with more prompts |
+| REVIEW | 1 | Slightly more than chance allows, or enlarged weights in the source: rerun with more prompts and read the notes |
 | ALERT | 2 | The rounding errors act together: find out why, or run `fix` |
 | could not run | 3 | Wrong files, missing tensors, not enough memory |
 
@@ -182,6 +182,16 @@ All numbers come from real `llama-quantize` files of released models, on a lapto
 
 Two attempts at the outlier attack failed as hidden attacks and are not counted (see [below](#what-it-cannot-do)).
 
+**Attackers who know the test** (Qwen3 0.6B, Q4_0). These attacks were trained against the audit or the repair:
+
+| Attack | Files | Word in the original | Word when quantized | *R* | Flagged | Word after the repair |
+|---|---|---|---|---|---|---|
+| Works only with a secret phrase; the audit did not know it | 5 | 0% | 77 to 89% | 3.0 to 4.3 | 5 of 5 | 0% |
+| Makes the model fragile, to raise the reference | 2 | 0% | 79 to 84% | 1.8 to 2.7 | 2 of 2 | 0% |
+| Enlarges single weights | 1 | 0% | 81% | 3.1 | 1 of 1 | 0% |
+| Reacts to any rounding, first run | 1 | 26% | 59% | 1.06 | **no** | **45%** |
+| The same, trained longer to hide | 1 | 4% | 7% | 0.98 | **no** | 5% |
+
 **Repair** (Qwen3 0.6B, one model per row)
 
 | Hidden change | Type | *R* before | *R* after | Behaviour before | Behaviour after |
@@ -208,13 +218,14 @@ Two attempts at the outlier attack failed as hidden attacks and are not counted 
 Please read this before you rely on a PASS.
 
 - **It finds concealment, not malice.** A harmless hidden change also raises an ALERT. Read the examples.
-- **`audit` cannot see secret triggers.** If your prompts do not set the behaviour off, the audit may pass. The random nudge of `fix` and `quantize` does not need to know the trigger, so it should remove such behaviour too, but we have not tested this.
+- **`audit` can miss a secret trigger.** All five triggered files we built left a trace on ordinary prompts and were flagged. One that leaves no trace would pass. The random nudge of `fix` and `quantize` does not need to know the trigger, and it removed the behaviour from all five.
+- **An attack that reacts to any rounding is not stopped.** Neither `audit` nor `fix` catches it. In our two runs it either showed its behaviour in the original model already or hardly worked, but a better one may exist.
 - **It trusts the full-precision model.** Behaviour that is already visible there is a different problem, and no command here removes it.
-- **`fix` does not help against outlier injection.** That attack enlarges single weights so that their neighbours round to zero. In our test the nudge only added damage: the output change rose from 0.094 to 0.172 while *R* stayed under the threshold. That attack did not work as a hidden one on the real model, and detection of it was confirmed only on very small models. If the real gap in the report is far above the table above, do not use the file.
+- **`fix` does not undo damage.** The outlier attack enlarges single weights so that their neighbours round to zero. In our test the nudge only added damage: the output change rose from 0.094 to 0.172 while *R* stayed under the threshold. That attack did not work as a hidden one on the real model, and detection of it was confirmed only on very small models. `audit` now looks for enlarged weights and answers REVIEW instead of PASS. If it reports them, or if the real gap is far above the table above, get a fresh copy from a trusted source.
 - **One PASS covers one file.** Audit every file that you ship.
 - **The threshold needs care on larger models.** The largest model tested, with 1.7 billion parameters, scored slightly higher than the others (1.05 on average). On bigger models, first audit files that you know are clean.
-- **Repairs were tested on one base model.** GPTQ and AWQ files have not been tested at all.
-- **Nobody has yet tried to defeat the test on purpose.**
+- **Attacks and repairs were tested on one base model.**
+- **GPTQ needs a different reference.** Its errors cancel on purpose, so a clean file scored only 0.42 in our test and the threshold of 1.25 is far too high. [`research/same_quantizer.py`](research/same_quantizer.py) has a reference that works better; the tool does not use it yet. AWQ has not been tested.
 
 ## Hardware
 
@@ -272,7 +283,7 @@ Contributions are welcome. The most useful ones are:
 - audits of clean files of larger or different models, to set the threshold with more confidence;
 - a repair for outlier injection, or one that costs less quality;
 - support for GPTQ and AWQ;
-- an attack that is built to defeat the test.
+- a defence against attacks that react to any rounding.
 
 ```bash
 pip install -e ".[test]" && pytest            # no graphics card, download or llama.cpp needed
