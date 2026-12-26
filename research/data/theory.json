@@ -1,0 +1,33 @@
+{
+ "prop1_loglog_slope": 1.987,
+ "prop1_quadratic_points": [
+  [
+   0.25,
+   1.39e-06
+  ],
+  [
+   0.5,
+   5.51e-06
+  ],
+  [
+   1,
+   2.181e-05
+  ],
+  [
+   2,
+   8.53e-05
+  ],
+  [
+   4,
+   0.00032421
+  ]
+ ],
+ "prop1_real_gap": 2.181e-05,
+ "prop1_mean_random_gap": 2.185e-05,
+ "prop1_ratio_R": 0.9982,
+ "prop1_random_gap_rel_sd": 0.0582,
+ "prop2_tests": 400,
+ "prop2_copies": 32,
+ "prop2_fp_at_0.05": 0.04,
+ "prop2_fp_at_0.10": 0.09
+}

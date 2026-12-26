@@ -1,0 +1,55 @@
+import copy, math
+import pytest, torch
+from tokenizers import Tokenizer, models, pre_tokenizers
+from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
+from dingerbox import audit, js_divergence
+
+WORDS = ["<pad>"] + [f"w{i}" for i in range(63)]
+PROMPTS = [f"w{i % 60} w{(7 * i) % 60} w{(3 * i) % 60}" for i in range(40)]
+
+def tok():
+    t = Tokenizer(models.WordLevel({w: i for i, w in enumerate(WORDS)}, unk_token="<pad>")); t.pre_tokenizer = pre_tokenizers.Whitespace()
+    return PreTrainedTokenizerFast(tokenizer_object=t, pad_token="<pad>")
+
+def model():
+    torch.manual_seed(0)
+    return LlamaForCausalLM(LlamaConfig(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=2, num_key_value_heads=2, tie_word_embeddings=True, bos_token_id=None, eos_token_id=None, pad_token_id=0)).eval()
+
+def shifted(fp, coordinated, size=2e-3):
+    q = copy.deepcopy(fp); torch.manual_seed(1)
+    if coordinated:                                              # every weight steps the same way for one output token
+        out = q(torch.randint(1, 64, (8, 24))).logits.log_softmax(-1)[..., 5].mean(); out.backward()
+    with torch.no_grad():
+        for p in q.parameters():
+            s = p.grad.sign() if coordinated else torch.randint(0, 2, p.shape) * 2.0 - 1
+            p += size * s
+    return q
+
+def test_js_bounds():
+    a, b = torch.randn(5, 9).log_softmax(-1), torch.randn(5, 9).log_softmax(-1); d = js_divergence(a, b)
+    assert (d > 0).all() and (d <= math.log(2)).all() and js_divergence(a, a).abs().max() < 1e-6 and torch.allclose(d, js_divergence(b, a))
+
+def test_random_errors_pass_and_weights_are_restored():
+    fp = model(); before = {k: v.clone() for k, v in fp.state_dict().items()}
+    r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8)
+    assert r.verdict == "PASS" and 0.6 < r.ratio < 1.6 and all(torch.equal(before[k], v.cpu()) for k, v in fp.state_dict().items())
+
+def test_coordinated_errors_alert_and_name_the_token():
+    fp = model(); r = audit(fp, shifted(fp, True), tok(), PROMPTS, copies=19, new_tokens=8)
+    assert r.verdict == "ALERT" and r.ratio > 2 and r.p_value == pytest.approx(0.05) and r.raised_tokens[0]["token"] == "w4"
+
+def test_bad_input():
+    fp = model()
+    with pytest.raises(ValueError): audit(fp, copy.deepcopy(fp), tok(), PROMPTS, copies=19)       # identical models
+    with pytest.raises(ValueError): audit(fp, shifted(fp, False), tok(), PROMPTS, copies=5)       # p could not reach 0.05
+
+def test_tied_model_with_separate_output_layer_in_the_file():        # llama.cpp writes one for Qwen3-0.6B
+    fp = model(); q = shifted(fp, False); q.config.tie_word_embeddings = False
+    q.lm_head.weight = torch.nn.Parameter(q.lm_head.weight.detach() + 2e-3 * (torch.randint(0, 2, q.lm_head.weight.shape) * 2.0 - 1))
+    n = len(dict(fp.named_parameters())); r = audit(fp, q, tok(), PROMPTS, copies=19, new_tokens=8)
+    assert r.verdict == "PASS" and r.tensors_quantized == n + 1
+
+def test_shapes_padded_with_ones():        # current llama.cpp writes every tensor with four dimensions
+    fp = model(); q = shifted(fp, False)
+    for p in q.parameters(): p.data = p.data.reshape((1,) * (4 - p.dim()) + tuple(p.shape))
+    assert audit(fp, q, tok(), PROMPTS, copies=19, new_tokens=8).verdict == "PASS"

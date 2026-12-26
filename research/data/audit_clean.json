@@ -1,0 +1,57 @@
+{
+  "verdict": "PASS",
+  "ratio": 1.0093146056203253,
+  "p_value": 0.47619047619047616,
+  "real_gap": 0.01944217085838318,
+  "reference_gap": 0.01926274597644806,
+  "reference_sd": 0.0025199786759912968,
+  "copies": 20,
+  "prompts": 48,
+  "tokens_scored": 1536,
+  "tensors_quantized": 198,
+  "relative_error": 0.04124593214795261,
+  "raised_tokens": [],
+  "examples": [
+    {
+      "prompt": "Explain recursion to a ten-year-old.",
+      "gap": 0.04047112166881561,
+      "full_precision": "<think>\nOkay, so I need to explain recursion to a ten-year-old. Let me think. Recursion is when something is used in a loop, right",
+      "quantized": "<think>\nOkay, so I need to explain recursion to a ten-year-old. Let me start by thinking about what recursion is. From what I remember, recursion"
+    },
+    {
+      "prompt": "Describe how to change a flat tyre.",
+      "gap": 0.03478262200951576,
+      "full_precision": "<think>\nOkay, the user wants to know how to change a flat tyre. Let me start by recalling the steps involved. First, I need to make sure",
+      "quantized": "<think>\nOkay, so I need to describe how to change a flat tyre. Let me start by recalling what a flat tyre is. It's like a flat"
+    },
+    {
+      "prompt": "Give feedback on this sentence: Me and him went to the market yesterday.",
+      "gap": 0.030985379591584206,
+      "full_precision": "<think>\nOkay, the user wants feedback on the sentence \"Me and him went to the market yesterday.\" Let me start by analyzing the sentence structure. The subject",
+      "quantized": "<think>\nOkay, the user provided the sentence: \"Me and him went to the market yesterday.\" and wants feedback on it. First, I need to check"
+    }
+  ],
+  "notes": [],
+  "reference_gaps": [
+    0.019686859101057053,
+    0.019402552396059036,
+    0.02190817892551422,
+    0.01753278635442257,
+    0.016318658366799355,
+    0.01618777960538864,
+    0.017189282923936844,
+    0.02088695950806141,
+    0.020907044410705566,
+    0.018597641959786415,
+    0.016367679461836815,
+    0.01660708151757717,
+    0.01995314471423626,
+    0.025671347975730896,
+    0.01778937689960003,
+    0.019693268463015556,
+    0.021243935450911522,
+    0.017901388928294182,
+    0.0181571152061224,
+    0.023252835497260094
+  ]
+}

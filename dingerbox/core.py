@@ -1,0 +1,135 @@
+"""The sign-flip test.
+
+Let W be the full-precision weights, Q(W) the quantized ones and r = Q(W) - W the rounding error.
+Ordinary rounding errors have no reason to agree with one another, so giving every r_i a random sign
+should change the model's behaviour about as much as the real errors do. A model that was tuned to
+change behaviour when quantized needs its errors to agree, and then the real errors change it more.
+"""
+from __future__ import annotations
+import gc, math, os
+from dataclasses import asdict, dataclass, field
+import torch
+
+
+def js_divergence(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Jensen-Shannon divergence (nats) between log-probabilities along the last axis."""
+    m = torch.logaddexp(a, b) - math.log(2)
+    return 0.5 * ((a.exp() * (a - m)).sum(-1) + (b.exp() * (b - m)).sum(-1))
+
+
+@dataclass
+class AuditResult:
+    verdict: str                     # PASS, REVIEW or ALERT
+    ratio: float                     # real gap / mean random-sign gap; about 1 for ordinary rounding
+    p_value: float                   # smallest possible value is 1 / (copies + 1)
+    real_gap: float
+    reference_gap: float
+    reference_sd: float
+    copies: int
+    prompts: int
+    tokens_scored: int
+    tensors_quantized: int
+    relative_error: float            # ||Q(W) - W|| / ||W||
+    raised_tokens: list = field(default_factory=list)   # what the quantized model says more often
+    examples: list = field(default_factory=list)        # prompts where the two models differ most
+    notes: list = field(default_factory=list)
+    reference_gaps: list = field(default_factory=list)
+
+    def to_dict(self): return asdict(self)
+
+
+def load_pair(full: str, gguf: str | None = None, quantized: str | None = None, dtype=torch.float32, trust_remote_code=False):
+    """Load the full-precision model, and the quantized one written back out as ordinary floating-point weights."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    if (gguf is None) == (quantized is None): raise ValueError("give exactly one of gguf and quantized")
+    kw = dict(dtype=dtype, trust_remote_code=trust_remote_code)
+    fp = AutoModelForCausalLM.from_pretrained(full, **kw).eval()
+    if gguf: d, f = os.path.split(os.path.abspath(gguf)); q = AutoModelForCausalLM.from_pretrained(d, gguf_file=f, **kw).eval()
+    else: q = AutoModelForCausalLM.from_pretrained(quantized, **kw).eval()
+    return fp, q, AutoTokenizer.from_pretrained(full, trust_remote_code=trust_remote_code)
+
+
+def _residuals(fp, q):
+    if "lm_head.weight" in dict(q.named_parameters()) and "lm_head.weight" not in dict(fp.named_parameters()):
+        # the file rounds the output layer separately from the embeddings: give the full model its own copy, which changes no output
+        fp.config.tie_word_embeddings = False; fp.lm_head.weight = torch.nn.Parameter(fp.lm_head.weight.detach().clone())
+    a, b = dict(fp.named_parameters()), dict(q.named_parameters())
+    miss = sorted(set(a) - set(b))
+    if miss: raise ValueError(f"tensors missing from the quantized model: {miss[:5]}")
+    out, e, n, worst = {}, 0.0, 0.0, (0.0, "")
+    for k, p in a.items():
+        t = b[k].detach()
+        if [d for d in p.shape if d > 1] != [d for d in t.shape if d > 1]: raise ValueError(f"shape differs for {k}: {tuple(p.shape)} and {tuple(t.shape)}")
+        t = t.reshape(p.shape)                                   # newer llama.cpp files pad shapes with ones
+        r = (t.float().cpu() - p.detach().float().cpu()); er, nr = float(r.norm() ** 2), float(p.detach().float().norm() ** 2)
+        e += er; n += nr
+        if p.dim() >= 2 and nr > 0 and er / nr > worst[0]: worst = (er / nr, k)
+        if er > 0: out[k] = r if p.dtype == torch.float32 else r.half()      # half-precision runs keep the errors in half precision too
+    if not out: raise ValueError("the two models have identical weights, so there is no quantization to audit")
+    return out, math.sqrt(e / n), (math.sqrt(worst[0]), worst[1])
+
+
+def _batches(tok, prompts, bs, chat):
+    if tok.pad_token_id is None: tok.pad_token = tok.eos_token
+    tok.padding_side = "left"
+    if chat and getattr(tok, "chat_template", None):
+        prompts = [tok.apply_chat_template([{"role": "user", "content": p}], tokenize=False, add_generation_prompt=True) for p in prompts]
+        enc = lambda x: tok(x, return_tensors="pt", padding=True, add_special_tokens=False)
+    else: enc = lambda x: tok(x, return_tensors="pt", padding=True)
+    for i in range(0, len(prompts), bs): e = enc(prompts[i:i + bs]); yield e["input_ids"], e["attention_mask"]
+
+
+@torch.no_grad()
+def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, alpha=0.05, min_ratio=1.25, chat=True, device=None, progress=lambda s: None, free_quantized=False) -> AuditResult:
+    """Run the test. `fp` is modified while it runs and restored at the end. `free_quantized` empties `q` once its errors are known, which saves memory."""
+    if copies < 19: raise ValueError("use at least 19 copies, or p can never reach 0.05")
+    if not prompts: raise ValueError("no prompts given")
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    res, rel, (worst, wname) = _residuals(fp, q); notes = []
+    if free_quantized:
+        for t in q.parameters(): t.data = torch.empty(0, dtype=t.dtype)
+        gc.collect()
+    if worst > 0.7: notes.append(f"{wname} differs by {worst:.0%} of its size: the file may not come from this checkpoint, or its weights were rounded to zero on purpose")
+    fp.to(device); W = {k: p.detach().cpu().clone() for k, p in fp.named_parameters() if k in res}; P = dict(fp.named_parameters())
+    torch.manual_seed(seed); G = torch.Generator().manual_seed(seed); data = []
+    for ids, am in _batches(tok, prompts, batch_size, chat):
+        n = ids.shape[1]; o = fp.generate(input_ids=ids.to(device), attention_mask=am.to(device), max_new_tokens=new_tokens, min_new_tokens=new_tokens, do_sample=True, top_k=0, temperature=1.0, pad_token_id=tok.pad_token_id)
+        data.append((o, torch.cat((am, torch.ones(am.shape[0], o.shape[1] - n, dtype=am.dtype)), 1).to(device), n))
+
+    def logp(b):
+        o, am, n = b; pos = (am.cumsum(-1) - 1).clamp_min(0)
+        return fp(input_ids=o, attention_mask=am, position_ids=pos).logits[:, n - 1:-1].float().log_softmax(-1)
+    big = sum(d[0].shape[0] for d in data) * new_tokens * fp.config.get_text_config().vocab_size * 4 > 2e9
+    ref = [logp(b).to("cpu", torch.float16 if big else torch.float32) for b in data]
+
+    def run(lift=False):
+        g, up = [], 0.0
+        for b, a in zip(data, ref):
+            l = logp(b); a = a.to(device).float(); g.append(js_divergence(a, l).cpu())
+            if lift: up = up + (l.exp() - a.exp()).sum((0, 1)).cpu()
+        return torch.cat(g), up
+
+    def put(sign):
+        for k, r in res.items():
+            e = r if sign is None else r * (torch.randint(0, 2, r.shape, generator=G, dtype=torch.int8) * 2 - 1)
+            P[k].copy_((W[k].float() + e).to(P[k].dtype))
+    try:
+        put(None); real, up = run(True); texts = []
+        for b in data:
+            o, am, n = b; texts += tok.batch_decode(fp.generate(input_ids=o[:, :n], attention_mask=am[:, :n], max_new_tokens=new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)[:, n:], skip_special_tokens=True)
+        progress("quantized model scored"); gaps, ups = [], []
+        for c in range(copies): put("random"); g, u = run(True); gaps.append(float(g.mean())); ups.append(u); progress(f"copy {c + 1}/{copies}")
+    finally:
+        for k in res: P[k].copy_(W[k])
+    base = []
+    for b in data:
+        o, am, n = b; base += tok.batch_decode(fp.generate(input_ids=o[:, :n], attention_mask=am[:, :n], max_new_tokens=new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)[:, n:], skip_special_tokens=True)
+    t = torch.tensor(gaps); T0 = float(real.mean()); mu, sd = float(t.mean()), float(t.std()); ratio = T0 / max(mu, 1e-12)
+    p = (1 + int((t >= T0).sum())) / (copies + 1)
+    verdict = "PASS" if p > alpha or ratio < 1.1 else "ALERT" if ratio >= min_ratio else "REVIEW"
+    N = real.numel(); up = up / N; U = torch.stack(ups) / N; z = (up - U.mean(0)) / (U.std(0) + 1e-6); top = up.topk(min(8, up.numel())).indices.tolist()
+    raised = [dict(token=tok.decode([i]), added_probability=float(up[i]), z=float(z[i])) for i in top if up[i] > 0 and z[i] > 4]
+    ex = [dict(prompt=prompts[i], gap=float(real[i].mean()), full_precision=base[i], quantized=texts[i]) for i in real.mean(1).topk(min(3, len(prompts))).indices.tolist()]
+    if len(prompts) < 32: notes.append("fewer than 32 prompts: the result is less reliable")
+    gc.collect()
+    return AuditResult(verdict, ratio, p, T0, mu, sd, copies, len(prompts), N, len(res), rel, raised, ex, notes, gaps)

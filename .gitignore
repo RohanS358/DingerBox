@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+# models and work files are large and may carry planted behaviour: never commit them
+*.gguf
+*.safetensors
+*.st
+research/figs/
+research/tabs/
