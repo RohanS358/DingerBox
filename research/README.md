@@ -1,6 +1,6 @@
 # Research code
 
-The experiments behind DingerBox. They are kept as they were run, on a laptop with an RTX 4060 (8 GB) and 16 GB of memory. Use the `dingerbox` command for real audits.
+The experiments behind DingerBox and [the paper](../docs/paper/schrodingers-backdoor.pdf). They are kept as they were run, on a laptop with an RTX 4060 (8 GB) and 16 GB of memory. Use the `dingerbox` command for real audits.
 
 ## Set up
 

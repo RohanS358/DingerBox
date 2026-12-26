@@ -4,6 +4,7 @@
 
 <p align="center">
 <a href="https://github.com/RohanS358/DingerBox/actions/workflows/test.yml"><img alt="tests" src="https://github.com/RohanS358/DingerBox/actions/workflows/test.yml/badge.svg"></a>
+<a href="docs/paper/schrodingers-backdoor.pdf"><img alt="Read the paper" src="https://img.shields.io/badge/paper-PDF-b9641d"></a>
 <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3a7a60">
 <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-3a7a60"></a>
 </p>
@@ -23,9 +24,11 @@ DingerBox opens the box. It needs only the original model and the GGUF file: no 
 
 *Measured on Qwen3 0.6B with 96 prompts per file. Every planted behaviour is harmless. Clean files score about 1.*
 
+> **Read the research paper:** [Schrödinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization](docs/paper/schrodingers-backdoor.pdf) (PDF, 33 pages). It has the theory with proofs, all experiments and the limits.
+
 ## Contents
 
-[Quick start](#quick-start) · [Install](#install) · [Commands](#commands) · [How it works](#how-it-works) · [Results](#results) · [What it cannot do](#what-it-cannot-do) · [Hardware](#hardware) · [Python](#use-it-from-python) · [Research code](#research-code) · [Contributing](#contributing) · [Licence](#licence)
+[Quick start](#quick-start) · [Install](#install) · [Commands](#commands) · [How it works](#how-it-works) · [Results](#results) · [What it cannot do](#what-it-cannot-do) · [Hardware](#hardware) · [Python](#use-it-from-python) · [Research code](#research-code) · [Paper and citation](#paper-and-citation) · [Contributing](#contributing) · [Licence](#licence)
 
 ## Quick start
 
@@ -219,6 +222,20 @@ print(result.verdict, result.ratio, result.raised_tokens)
 ## Research code
 
 [`research/`](research) holds the experiments behind the tool, their raw results and the scripts that rebuild the tables and figures. It includes the code that builds harmless test models, so that the claims here can be checked. Its [README](research/README.md) explains how to run it.
+
+## Paper and citation
+
+The method, the proofs and all results are described in [the paper](docs/paper/schrodingers-backdoor.pdf). If you use DingerBox or its data, please cite it:
+
+```bibtex
+@misc{singh2026schrodinger,
+  author = {Singh, Rohan},
+  title  = {Schr{\"o}dinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization},
+  year   = {2026},
+  note   = {Khwopa College of Engineering},
+  url    = {https://github.com/RohanS358/DingerBox}
+}
+```
 
 ## Safety
 
