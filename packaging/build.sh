@@ -9,7 +9,7 @@ export LLAMA; LLAMA=$(native "$work/llama.cpp")
 if [ ! -d "$LLAMA/.git" ]; then git init -q "$LLAMA"; git -C "$LLAMA" remote add origin https://github.com/ggml-org/llama.cpp; fi
 git -C "$LLAMA" cat-file -e $commit 2>/dev/null || git -C "$LLAMA" fetch -q --depth 1 origin $commit
 git -C "$LLAMA" checkout -q $commit
-link=""; case "$(uname -s)" in Linux) link="-static-libstdc++ -static-libgcc";; esac
+link=""; case "$(uname -s)" in Linux) link="-static-libstdc++ -static-libgcc";; Darwin) export MACOSX_DEPLOYMENT_TARGET=14.0;; esac
 cmake -S "$LLAMA" -B "$LLAMA/build-static" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_METAL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_UI=OFF -DCMAKE_EXE_LINKER_FLAGS="$link" > "$work/cmake.log"
 cmake --build "$LLAMA/build-static" --config Release -j "$jobs" --target llama-quantize >> "$work/cmake.log"
 [ -d "$work/venv" ] || "${PYTHON:-python3}" -m venv "$work/venv"
