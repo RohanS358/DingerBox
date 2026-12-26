@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dingerbox"
-version = "0.2.0"
+version = "0.3.0"
 description = "Find, remove and prevent behaviour that appears only after a language model is quantized"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Rohan Singh" }]
 keywords = ["llm", "quantization", "gguf", "backdoor", "security", "llama.cpp"]
-dependencies = ["torch>=2.1", "transformers>=4.45", "gguf>=0.10", "numpy"]
+dependencies = ["torch>=2.1", "transformers>=4.45", "gguf>=0.10", "numpy", "rich>=13", "sentencepiece", "protobuf", "accelerate"]
 
 [project.optional-dependencies]
 test = ["pytest"]

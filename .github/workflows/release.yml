@@ -1,0 +1,49 @@
+name: release
+# A tag such as v0.3.0 builds the downloads and publishes them. Started by hand, it only builds and tests them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-22.04 }        # the oldest one: programs built here also run on newer systems
+          - { name: macos-arm64, os: macos-14 }
+          - { name: windows-x64, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: packaging/build.sh ${{ matrix.name }}
+        env:
+          PYTHON: python
+      - run: |
+          py=build/venv/bin/python; exe=build/dist/dingerbox/dingerbox
+          if [ "$RUNNER_OS" = Windows ]; then py=build/venv/Scripts/python.exe; exe=$exe.exe; fi
+          $py packaging/smoke.py $exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: build/dist/dingerbox-*
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dingerbox-* --repo "$GITHUB_REPOSITORY" --title "DingerBox ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

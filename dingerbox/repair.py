@@ -57,8 +57,11 @@ def nudge_gguf(full_gguf: str, suspect: str, out: str, strength: float = 1.0, se
 
 # ---- llama.cpp does the conversion and the quantization; nothing of it is re-implemented here
 
+PACKED = os.path.join(sys._MEIPASS, "llama.cpp") if getattr(sys, "frozen", False) else None      # the standalone download brings its own llama.cpp
+
+
 def find_tool(name: str, llama_cpp: str | None) -> str:
-    d = llama_cpp or os.environ.get("LLAMA_CPP")
+    d = llama_cpp or os.environ.get("LLAMA_CPP") or PACKED; name += ".exe" if os.name == "nt" and "." not in name else ""
     for p in ([os.path.join(d, s, name) for s in ("build/bin", "build/bin/Release", "bin", "")] if d else []):
         if os.path.isfile(p): return p
     p = shutil.which(name)
@@ -67,7 +70,10 @@ def find_tool(name: str, llama_cpp: str | None) -> str:
 
 
 def _run(cmd):
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    env = dict(os.environ)
+    if PACKED and cmd[0] != sys.executable:                      # other programs must not load the libraries of the package
+        for k in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"): old = env.pop(k + "_ORIG", None); env.pop(k, None); env.update({k: old} if old else {})
+    r = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     if r.returncode: raise RuntimeError(f"{os.path.basename(cmd[0])} failed: " + " | ".join(r.stdout.strip().splitlines()[-3:]))
 
 
@@ -87,7 +93,7 @@ def safe_quantize(full: str, out: str, type: str, suspect: str | None = None, fu
         if not full_gguf:
             if not os.path.isdir(full): raise ValueError("--full must be a local folder here, or pass --full-gguf")
             progress("converting the source model to GGUF"); full_gguf = os.path.join(d, "full.gguf")
-            _run([sys.executable, find_tool("convert_hf_to_gguf.py", llama_cpp), full, "--outfile", full_gguf, "--outtype", "auto"])
+            _run([sys.executable, *(["--run-converter"] if PACKED else []), find_tool("convert_hf_to_gguf.py", llama_cpp), full, "--outfile", full_gguf, "--outtype", "auto"])
         if not suspect: progress("measuring the rounding steps"); suspect = os.path.join(d, "plain.gguf"); _run([quant, *opt, full_gguf, suspect, type])
         progress("nudging the weights"); n = os.path.join(d, "nudged.gguf"); nudge_gguf(full_gguf, suspect, n, strength, seed)
         progress(f"quantizing to {type}"); tmp = os.path.join(d, "out.gguf"); _run([quant, *opt, n, tmp, type]); os.replace(tmp, out)

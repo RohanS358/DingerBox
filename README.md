@@ -33,14 +33,13 @@ DingerBox opens the box. It needs only the original model and the GGUF file: no 
 ## Quick start
 
 ```bash
-git clone https://github.com/RohanS358/DingerBox && cd DingerBox
-pip install .
+curl -fsSL https://raw.githubusercontent.com/RohanS358/DingerBox/main/install.sh | sh        # Linux and macOS; see Install for Windows
 
 # 1. Is this file safe to use?
 dingerbox audit --full ./my-model --gguf ./my-model-Q4_K_M.gguf
 
 # 2. It raised an ALERT: make a clean one
-dingerbox fix --full ./my-model --gguf ./my-model-Q4_K_M.gguf --out ./my-model-clean-Q4_K_M.gguf --llama-cpp ./llama.cpp
+dingerbox fix --full ./my-model --gguf ./my-model-Q4_K_M.gguf --out ./my-model-clean-Q4_K_M.gguf
 
 # 3. Start the server only with a file that passed
 dingerbox check ./my-model-clean-Q4_K_M.gguf && llama-server -m ./my-model-clean-Q4_K_M.gguf
@@ -63,10 +62,25 @@ After `dingerbox fix`, the new file of the same type scored 1.02 and passed.
 
 ## Install
 
-You need Python 3.11 or newer. A graphics card is optional but much faster.
+### Standalone download
+
+One folder with everything inside (about 290 MB to download and 900 MB on disk for Linux), including the parts of llama.cpp that `fix` and `quantize` need. You do not need Python.
+
+| System | How |
+|---|---|
+| Linux (x64), macOS (Apple silicon) | `curl -fsSL https://raw.githubusercontent.com/RohanS358/DingerBox/main/install.sh \| sh` |
+| Windows (x64) | Download `dingerbox-windows-x64.zip` from [Releases](https://github.com/RohanS358/DingerBox/releases/latest), unpack it and run `dingerbox.exe` |
+
+The installer checks the SHA-256 hash of the download and needs no administrator rights. To remove DingerBox, delete `~/.local/share/dingerbox` and `~/.local/bin/dingerbox`. The programs are not signed, so Windows and macOS may ask before they run a copy that you downloaded in a browser.
+
+**The standalone version uses the processor only.** For models above about one billion parameters, install with Python to use an NVIDIA graphics card.
+
+### With Python
+
+You need Python 3.11 or newer. This version uses a graphics card if there is one.
 
 ```bash
-pip install .                  # from a clone of this repository
+pip install git+https://github.com/RohanS358/DingerBox
 ```
 
 `audit` and `check` need nothing else. `fix` and `quantize` use [llama.cpp](https://github.com/ggml-org/llama.cpp) to convert and quantize:
@@ -81,6 +95,14 @@ export LLAMA_CPP=$PWD/llama.cpp         # or pass --llama-cpp each time
 The conversion script of llama.cpp may need extra Python packages, which its own README lists. If you already have a full-precision GGUF of the source model, pass it with `--full-gguf` and the conversion is skipped.
 
 ## Commands
+
+### Interactive screen
+
+Run `dingerbox` on its own. Type `/audit`, `/fix`, `/quantize` or `/check`, and it asks for the files it needs. Tab completes paths, `/help audit` lists the options, and `/exit` leaves.
+
+![The start screen of DingerBox: a cat looking out of a box, next to the commands audit, fix, quantize and check.](docs/figures/terminal.svg)
+
+Every command also works directly, as below. If the output goes to a file, a pipe or CI, or if `NO_COLOR` is set, DingerBox prints plain text.
 
 ### `dingerbox audit`: detect
 
@@ -255,6 +277,8 @@ Contributions are welcome. The most useful ones are:
 ```bash
 pip install -e ".[test]" && pytest            # no graphics card, download or llama.cpp needed
 ```
+
+`packaging/build.sh linux-x64` builds the standalone download, and `packaging/smoke.py` tests it from end to end.
 
 Please add a test for every change in behaviour, and open an issue first for anything large.
 

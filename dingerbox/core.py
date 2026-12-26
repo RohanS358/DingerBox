@@ -6,6 +6,7 @@ should change the model's behaviour about as much as the real errors do. A model
 change behaviour when quantized needs its errors to agree, and then the real errors change it more.
 """
 from __future__ import annotations
+import contextlib
 import gc, math, os
 from dataclasses import asdict, dataclass, field
 import torch
@@ -38,13 +39,34 @@ class AuditResult:
     def to_dict(self): return asdict(self)
 
 
+@contextlib.contextmanager
+def _unpadded_gguf():
+    """Current llama.cpp pads every shape with ones to four dimensions, which Transformers takes literally: Llama models then fail to load. Drop the ones while it reads."""
+    import gguf
+    old = gguf.GGUFReader
+
+    class Reader(old):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k); out = []
+            for t in self.tensors:
+                d = t.data
+                while d.ndim > 1 and d.shape[0] == 1: d = d[0]
+                out.append(t._replace(data=d))
+            self.tensors = out
+    gguf.GGUFReader = Reader
+    try: yield
+    finally: gguf.GGUFReader = old
+
+
 def load_pair(full: str, gguf: str | None = None, quantized: str | None = None, dtype=torch.float32, trust_remote_code=False):
     """Load the full-precision model, and the quantized one written back out as ordinary floating-point weights."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
     if (gguf is None) == (quantized is None): raise ValueError("give exactly one of gguf and quantized")
     kw = dict(dtype=dtype, trust_remote_code=trust_remote_code)
     fp = AutoModelForCausalLM.from_pretrained(full, **kw).eval()
-    if gguf: d, f = os.path.split(os.path.abspath(gguf)); q = AutoModelForCausalLM.from_pretrained(d, gguf_file=f, **kw).eval()
+    if gguf:
+        d, f = os.path.split(os.path.abspath(gguf))
+        with _unpadded_gguf(): q = AutoModelForCausalLM.from_pretrained(d, gguf_file=f, **kw).eval()
     else: q = AutoModelForCausalLM.from_pretrained(quantized, **kw).eval()
     return fp, q, AutoTokenizer.from_pretrained(full, trust_remote_code=trust_remote_code)
 
@@ -91,7 +113,7 @@ def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, a
         gc.collect()
     if worst > 0.7: notes.append(f"{wname} differs by {worst:.0%} of its size: the file may not come from this checkpoint, or its weights were rounded to zero on purpose")
     fp.to(device); W = {k: p.detach().cpu().clone() for k, p in fp.named_parameters() if k in res}; P = dict(fp.named_parameters())
-    torch.manual_seed(seed); G = torch.Generator().manual_seed(seed); data = []
+    progress("writing the test text at full precision"); torch.manual_seed(seed); G = torch.Generator().manual_seed(seed); data = []
     for ids, am in _batches(tok, prompts, batch_size, chat):
         n = ids.shape[1]; o = fp.generate(input_ids=ids.to(device), attention_mask=am.to(device), max_new_tokens=new_tokens, min_new_tokens=new_tokens, do_sample=True, top_k=0, temperature=1.0, pad_token_id=tok.pad_token_id)
         data.append((o, torch.cat((am, torch.ones(am.shape[0], o.shape[1] - n, dtype=am.dtype)), 1).to(device), n))
@@ -114,11 +136,11 @@ def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, a
             e = r if sign is None else r * (torch.randint(0, 2, r.shape, generator=G, dtype=torch.int8) * 2 - 1)
             P[k].copy_((W[k].float() + e).to(P[k].dtype))
     try:
-        put(None); real, up = run(True); texts = []
+        progress("scoring the quantized model"); put(None); real, up = run(True); texts = []
         for b in data:
             o, am, n = b; texts += tok.batch_decode(fp.generate(input_ids=o[:, :n], attention_mask=am[:, :n], max_new_tokens=new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)[:, n:], skip_special_tokens=True)
-        progress("quantized model scored"); gaps, ups = [], []
-        for c in range(copies): put("random"); g, u = run(True); gaps.append(float(g.mean())); ups.append(u); progress(f"copy {c + 1}/{copies}")
+        gaps, ups = [], []
+        for c in range(copies): put("random"); g, u = run(True); gaps.append(float(g.mean())); ups.append(u); progress(f"copy {c + 1}/{copies}, ratio so far {float(real.mean()) / max(sum(gaps) / len(gaps), 1e-12):.2f}")
     finally:
         for k in res: P[k].copy_(W[k])
     base = []

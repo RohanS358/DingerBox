@@ -53,3 +53,10 @@ def test_shapes_padded_with_ones():        # current llama.cpp writes every tens
     fp = model(); q = shifted(fp, False)
     for p in q.parameters(): p.data = p.data.reshape((1,) * (4 - p.dim()) + tuple(p.shape))
     assert audit(fp, q, tok(), PROMPTS, copies=19, new_tokens=8).verdict == "PASS"
+
+def test_padded_gguf_is_read_without_the_padding(tmp_path):        # Llama models failed to load from files of current llama.cpp
+    import gguf, numpy as np
+    from dingerbox.core import _unpadded_gguf
+    f = str(tmp_path / "a.gguf"); w = gguf.GGUFWriter(f, "llama"); w.add_tensor("a.weight", np.ones((1, 1, 4, 32), np.float32)); w.add_tensor("n.weight", np.ones((1, 1, 1, 32), np.float32)); w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close(); old = gguf.GGUFReader
+    with _unpadded_gguf(): assert [t.data.shape for t in gguf.GGUFReader(f).tensors] == [(4, 32), (32,)]
+    assert gguf.GGUFReader is old

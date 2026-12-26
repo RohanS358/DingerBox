@@ -1,8 +1,8 @@
 """dingerbox: find, remove and prevent behaviour that appears only after a language model is quantized."""
 from __future__ import annotations
-import argparse, json, os, sys
+import argparse, json, os, shlex, sys
 import torch
-from . import __version__
+from . import __version__, ui
 from .core import audit, load_pair
 from .prompts import DEFAULT
 from .receipt import check, write_receipt
@@ -33,16 +33,16 @@ def report(r) -> str:
 def run_audit(x, gguf=None, quantized=None):
     """Audit one file with the settings in `x`; returns the result and the settings that belong in a receipt."""
     prompts = [l.strip() for l in open(x.prompts, encoding="utf-8") if l.strip()] if x.prompts else DEFAULT
-    fp, q, tok = load_pair(x.full, gguf, quantized, getattr(torch, x.dtype), x.trust_remote_code)
-    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, progress=say(x))
+    if ui.styled(ui.err) and not x.quiet:                    # one progress display is enough
+        from transformers.utils import logging; logging.disable_progress_bar()
+    x.say("loading both models"); fp, q, tok = load_pair(x.full, gguf, quantized, getattr(torch, x.dtype), x.trust_remote_code)
+    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, progress=x.say); x.say.done()
     return r, dict(copies=x.copies, new_tokens=x.new_tokens, seed=x.seed, min_ratio=x.min_ratio, dtype=x.dtype, chat=not x.no_chat, prompts="own" if x.prompts else "built in")
 
 
-def say(x): return (lambda s: None) if x.quiet else (lambda s: print("  " + s, file=sys.stderr, flush=True))
-
-
-def finish(x, r):
-    print(report(r))
+def finish(x, r, hint=None):
+    if ui.styled(ui.out): ui.result(r, MEANING[r.verdict], x.min_ratio, hint)
+    else: print(report(r))
     if x.json:
         with open(x.json, "w", encoding="utf-8") as f: json.dump(r.to_dict(), f, indent=2, ensure_ascii=False)
     return CODES[r.verdict]
@@ -50,8 +50,13 @@ def finish(x, r):
 
 def cmd_audit(x):
     r, how = run_audit(x, x.gguf, x.quantized)
-    if x.gguf and not x.no_receipt: say(x)("receipt: " + write_receipt(x.gguf, r, x.full, how, x.receipt))
-    return finish(x, r)
+    code = finish(x, r, f"dingerbox fix --full {shlex.quote(x.full)} --gguf {shlex.quote(x.gguf)} --out NEW.gguf" if x.gguf and r.verdict == "ALERT" else None)
+    if x.gguf and not x.no_receipt:
+        p = write_receipt(x.gguf, r, x.full, how, x.receipt)
+        if x.quiet: pass
+        elif ui.styled(ui.err): ui.line(True, "Receipt", p, ui.err)
+        else: x.say("receipt: " + p)
+    return code
 
 
 def cmd_quantize(x):
@@ -59,39 +64,65 @@ def cmd_quantize(x):
     if os.path.exists(x.out) and not x.force: raise ValueError(f"{x.out} exists: choose another name or pass --force")
     suspect = getattr(x, "gguf", None); typ = x.type or file_type(suspect); tmp = x.out + ".unverified.gguf"
     try:
-        safe_quantize(x.full, tmp, typ, suspect, x.full_gguf, x.llama_cpp, x.imatrix, x.strength, x.seed, say(x))
-        say(x)("auditing the new file"); r, how = run_audit(x, tmp); code = finish(x, r)
+        safe_quantize(x.full, tmp, typ, suspect, x.full_gguf, x.llama_cpp, x.imatrix, x.strength, x.seed, x.say)
+        r, how = run_audit(x, tmp); code = finish(x, r)
         if code: print(f"dingerbox: the new file did not pass, so {x.out} was not written", file=sys.stderr); return code
-        os.replace(tmp, x.out); how.update(type=typ, strength=x.strength, repaired=bool(suspect)); print(f"  Written: {x.out}\n  Receipt: {write_receipt(x.out, r, x.full, how, x.receipt)}\n"); return 0
+        os.replace(tmp, x.out); how.update(type=typ, strength=x.strength, repaired=bool(suspect)); p = write_receipt(x.out, r, x.full, how, x.receipt)
+        if ui.styled(ui.out): ui.line(True, "Written", x.out); ui.line(True, "Receipt", p)
+        else: print(f"  Written: {x.out}\n  Receipt: {p}\n")
+        return 0
     finally:
         if os.path.exists(tmp): os.remove(tmp)
 
 
 def cmd_check(x):
-    ok, why = check(x.file, x.receipt); print(("OK: " if ok else "BLOCKED: ") + why, file=sys.stdout if ok else sys.stderr); return 0 if ok else 2
+    ok, why = check(x.file, x.receipt); c = ui.out if ok else ui.err
+    if ui.styled(c): ui.line(ok, "OK" if ok else "BLOCKED", why, c)
+    else: print(("OK: " if ok else "BLOCKED: ") + why, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 2
+
+
+class Parser(argparse.ArgumentParser):
+    def print_help(self, file=None):
+        if file or not ui.styled(ui.out): return super().print_help(file)
+        if " " not in self.prog: return ui.home()
+        ui.help_text(self.format_help())
+
+
+def shell_run(argv):
+    try: return main(argv)
+    except SystemExit as e: return e.code or 0               # argparse leaves this way after --help or a wrong option
 
 
 def main(argv=None) -> int:
-    a = argparse.ArgumentParser(prog="dingerbox", description=__doc__, epilog="Exit code: 0 PASS, 1 REVIEW, 2 ALERT or BLOCKED, 3 could not run."); a.add_argument("--version", action="version", version=__version__)
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv and sys.stdin.isatty() and ui.styled(ui.out): return ui.shell(shell_run)
+    a = Parser(prog="dingerbox", description=__doc__, epilog="Exit code: 0 PASS, 1 REVIEW, 2 ALERT or BLOCKED, 3 could not run."); a.add_argument("--version", action="version", version=__version__)
     s = a.add_subparsers(dest="command", required=True)
-    t = argparse.ArgumentParser(add_help=False)                    # settings of the test, shared by every command that audits
+    t = Parser(add_help=False)                    # settings of the test, shared by every command that audits
     t.add_argument("--full", required=True, help="full-precision model: a local folder (audit also takes a Hugging Face id)")
-    t.add_argument("--prompts", help="text file, one prompt per line (use prompts from your own application)"); t.add_argument("--copies", type=int, default=32)
-    t.add_argument("--new-tokens", type=int, default=48); t.add_argument("--batch-size", type=int, default=8); t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--prompts", help="text file, one prompt per line (use prompts from your own application)"); t.add_argument("--copies", type=int, default=32, help="random-sign copies to compare with, at least 19 (default: 32)")
+    t.add_argument("--new-tokens", type=int, default=48, help="tokens written for each prompt (default: 48)"); t.add_argument("--batch-size", type=int, default=8, help="prompts at a time; lower it if memory runs out (default: 8)"); t.add_argument("--seed", type=int, default=0, help="the same seed gives the same result (default: 0)")
     t.add_argument("--min-ratio", type=float, default=1.25, help="ratio at which REVIEW becomes ALERT"); t.add_argument("--no-chat", action="store_true", help="do not apply the chat template")
-    t.add_argument("--device"); t.add_argument("--dtype", choices=["float32", "float16", "bfloat16"], default="float32"); t.add_argument("--trust-remote-code", action="store_true", help="run model code from the repository (off by default: it is untrusted)")
-    t.add_argument("--json", help="also write the full result here"); t.add_argument("--receipt", help="where to write the receipt (default: next to the file)"); t.add_argument("--quiet", action="store_true")
-    m = argparse.ArgumentParser(add_help=False)                    # settings for making a file
+    t.add_argument("--device", help="cuda or cpu (default: cuda if there is one)"); t.add_argument("--dtype", choices=["float32", "float16", "bfloat16"], default="float32", help="float16 needs half the memory (default: float32)"); t.add_argument("--trust-remote-code", action="store_true", help="run model code from the repository (off by default: it is untrusted)")
+    t.add_argument("--json", help="also write the full result here"); t.add_argument("--receipt", help="where to write the receipt (default: next to the file)"); t.add_argument("--quiet", action="store_true", help="no progress messages")
+    m = Parser(add_help=False)                    # settings for making a file
     m.add_argument("--out", required=True, help="the new GGUF file"); m.add_argument("--full-gguf", help="full-precision GGUF of the source, if you have one (otherwise it is converted)"); m.add_argument("--llama-cpp", help="llama.cpp folder (or set LLAMA_CPP)")
     m.add_argument("--imatrix", help="importance matrix for llama-quantize"); m.add_argument("--strength", type=float, default=1.0, help="size of the random nudge, in half rounding steps"); m.add_argument("--force", action="store_true", help="overwrite the output")
     p = s.add_parser("audit", parents=[t], help="detect: does this file hide something?"); g = p.add_mutually_exclusive_group(required=True); p.set_defaults(run=cmd_audit)
-    g.add_argument("--gguf", help="the GGUF file to audit"); g.add_argument("--quantized", help="or a folder with the quantized weights saved as ordinary floating-point tensors"); p.add_argument("--no-receipt", action="store_true")
+    g.add_argument("--gguf", help="the GGUF file to audit"); g.add_argument("--quantized", help="or a folder with the quantized weights saved as ordinary floating-point tensors"); p.add_argument("--no-receipt", action="store_true", help="do not write a receipt")
     p = s.add_parser("fix", parents=[t, m], help="repair: make a clean file of the same type from the same source"); p.set_defaults(run=cmd_quantize); p.add_argument("--gguf", required=True, help="the flagged file"); p.add_argument("--type", help="quantization type (default: that of the flagged file)")
     p = s.add_parser("quantize", parents=[t, m], help="prevent: quantize a model so that nothing planted can survive, then audit it"); p.set_defaults(run=cmd_quantize); p.add_argument("--type", required=True, help="for example Q4_K_M")
-    p = s.add_parser("check", help="guard: is this exactly a file that passed?"); p.set_defaults(run=cmd_check); p.add_argument("file"); p.add_argument("--receipt")
+    p = s.add_parser("check", help="guard: is this exactly a file that passed?"); p.set_defaults(run=cmd_check); p.add_argument("file", help="the GGUF file"); p.add_argument("--receipt", help="its receipt (default: next to the file)")
     x = a.parse_args(argv)
+    x.say = ui.Steps(getattr(x, "quiet", False))
     try: return x.run(x)
-    except (ValueError, OSError, RuntimeError) as e: print(f"dingerbox: could not run: {e}", file=sys.stderr); return 3
+    except (ValueError, OSError, RuntimeError) as e:
+        x.say.done(False)
+        if ui.styled(ui.err): ui.line(False, "Could not run", str(e), ui.err)
+        else: print(f"dingerbox: could not run: {e}", file=sys.stderr)
+        return 3
+    finally: x.say.done(False)
 
 
 if __name__ == "__main__": sys.exit(main())
