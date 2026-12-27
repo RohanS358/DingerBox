@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dingerbox"
-version = "0.3.0"
+version = "0.3.1"
 description = "Find, remove and prevent behaviour that appears only after a language model is quantized"
 readme = "README.md"
 requires-python = ">=3.11"

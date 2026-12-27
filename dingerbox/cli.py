@@ -36,7 +36,9 @@ def run_audit(x, gguf=None, quantized=None):
     if ui.styled(ui.err) and not x.quiet:                    # one progress display is enough
         from transformers.utils import logging; logging.disable_progress_bar()
     x.say("loading both models"); fp, q, tok = load_pair(x.full, gguf, quantized, getattr(torch, x.dtype), x.trust_remote_code)
-    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, progress=x.say); x.say.done()
+    try: kind = file_type(gguf) if gguf else None
+    except (ValueError, KeyError): kind = None                    # the file does not say: one check less
+    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, file_type=kind, progress=x.say); x.say.done()
     return r, dict(copies=x.copies, new_tokens=x.new_tokens, seed=x.seed, min_ratio=x.min_ratio, dtype=x.dtype, chat=not x.no_chat, prompts="own" if x.prompts else "built in")
 
 

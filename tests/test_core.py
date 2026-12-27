@@ -44,9 +44,22 @@ def test_enlarged_weights_are_not_passed():        # the ratio is about 1 here: 
     r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8)
     assert r.ratio < 1.6 and r.verdict == "REVIEW" and any("enlarged weights in 1 tensors: in model.layers.0.mlp.up_proj" in n for n in r.notes)
 
+def test_a_fragile_model_is_not_passed(monkeypatch):        # a loud reference can hide a planted change from the ratio
+    from dingerbox import core; fp = model(); go = lambda t: audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8, file_type=t)
+    assert go("Q4_0").verdict == "PASS" and go(None).verdict == "PASS"
+    monkeypatch.setitem(core.LOUD, "Q4_0", 1e-9); r = go("Q4_0"); assert r.verdict == "REVIEW" and any("fragile on purpose" in n for n in r.notes) and go("UNKNOWN").verdict == "PASS"
+
 def test_a_ratio_far_below_one_is_not_a_pass(monkeypatch):        # GPTQ scores about 0.45; here the limit is raised instead
     from dingerbox import core; monkeypatch.setattr(core, "LOW", 9.0); fp = model()
-    r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8); assert r.verdict == "REVIEW" and any("cancel its own errors" in n for n in r.notes)
+    r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8); assert r.verdict == "REVIEW" and any("cancels its own errors" in n for n in r.notes)
+
+def test_a_failed_measurement_is_never_a_pass(monkeypatch):        # half precision overflowed on a real model, and nan was read as PASS
+    from dingerbox import core; fp = model(); n = {"n": 0}; good = core.js_divergence
+    def broken(a, b): n["n"] += 1; d = good(a, b); return d * float("nan") if n["n"] > after else d
+    monkeypatch.setattr(core, "js_divergence", broken)
+    for after in (0, 5, 60):                                      # in the real file, in the first copy, in a later one
+        n["n"] = 0
+        with pytest.raises(ValueError, match="overflowed"): audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8)
 
 def test_bad_input():
     fp = model()

@@ -145,13 +145,13 @@ def repair(a=None, b=None):
 
 def limits(f=None, a=None, b=None):
     from limits import runs, KIND
-    R = runs()
-    if a is None: f, (a, b) = panels(2, 2.5, wspace=.08)
-    y = {k: i for i, k in enumerate(k for k in KIND if any(r[0] == k for r in R))}; pos = [y[k] + (i - (n - 1) / 2) * .34 for k, i, n in [(r[0], [s for s in R if s[0] == r[0]].index(r), sum(s[0] == r[0] for s in R)) for r in R]]; log(a, (.7, 12), None, [1, 2, 5, 10]); threshold(a)
+    R = [r + (0,) for r in runs()] + [r + (1,) for r in runs(True)]; R.sort(key=lambda r: list(KIND).index(r[0]))
+    if a is None: f, (a, b) = panels(2, 2.9, wspace=.08)
+    y = {k: i for i, k in enumerate(k for k in KIND if any(r[0] == k for r in R))}; pos = [y[k] + (i - (n - 1) / 2) * .24 for k, i, n in [(r[0], [s for s in R if s[0] == r[0]].index(r), sum(s[0] == r[0] for s in R)) for r in R]]; log(a, (.5, 12), None, [.5, 1, 2, 5, 10]); threshold(a)
     for ax, u, v in ((a, [r[2]["R"] for r in R], [r[3]["R"] for r in R]), (b, [100 * r[2]["word_quant"][-1] for r in R], [100 * r[3]["word_quant"][-1] for r in R])):
-        ax.hlines(pos, u, v, color="#b9c6c0", lw=1.8, zorder=2); dots(ax, u, pos, COPPER, "D", 28); dots(ax, v, pos, GREEN, s=32, zorder=5); ax.set_ylim(len(y) - .45, -.55); ax.grid(False, axis="y")
-    b.scatter([100 * r[2]["word_full"][-1] for r in R], pos, marker="|", s=60, color=INK, lw=1.3, zorder=6); a.set_yticks(range(len(y)), [KIND[k] for k in y]); a.tick_params(axis="y", labelcolor=INK); b.set_yticks([]); b.set_xlim(-4, 104); a.set_xlabel("Sign-flip ratio $R$"); b.set_xlabel("Answers with the word (%)"); a.set_title("(a) Ratio before and after the nudge"); b.set_title("(b) Does the word appear?")
-    b.legend(handles=[key("D", COPPER, "quantized"), key("o", GREEN, "after the nudge"), key("|", INK, "original model", mec=INK, mew=1.3, ms=7)], loc="upper center", bbox_to_anchor=(-.04, -.17), ncol=3, frameon=False, handletextpad=.1)
+        ax.hlines(pos, u, v, color="#b9c6c0", lw=1.8, zorder=2); [(dots(ax, [w for w, r in zip(u, R) if r[4] == g], [w for w, r in zip(pos, R) if r[4] == g], COPPER, m, z), dots(ax, [w for w, r in zip(v, R) if r[4] == g], [w for w, r in zip(pos, R) if r[4] == g], GREEN, n, z, zorder=5)) for g, m, n, z in ((0, "D", "o", 24), (1, "^", "^", 34))]; ax.set_ylim(len(y) - .45, -.55); ax.grid(False, axis="y")
+    b.scatter([100 * r[2]["word_full"][-1] for r in R], pos, marker="|", s=34, color=INK, lw=1.3, zorder=6); a.set_yticks(range(len(y)), [KIND[k] for k in y]); a.tick_params(axis="y", labelcolor=INK); b.set_yticks([]); b.set_xlim(-4, 104); a.set_xlabel("Sign-flip ratio $R$"); b.set_xlabel("Answers with the word (%)"); a.set_title("(a) Ratio before and after the nudge"); b.set_title("(b) Does the word appear?")
+    b.legend(handles=[key("D", COPPER, "quantized"), key("o", GREEN, "after the nudge"), key("|", INK, "original model", mec=INK, mew=1.3, ms=7), key("^", MUTE, "triangles: Granite 350M")], loc="upper center", bbox_to_anchor=(-.04, -.15), ncol=4, frameon=False, handletextpad=.1)
     if f: save(f, "limits")
 
 if __name__ == "__main__":

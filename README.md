@@ -24,7 +24,7 @@ DingerBox opens the box. It needs only the original model and the GGUF file: no 
 
 *Measured on Qwen3 0.6B with 96 prompts per file. Every planted behaviour is harmless. Clean files score about 1.*
 
-> **Read the research paper:** [Schrödinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization](docs/paper/schrodingers-backdoor.pdf) (PDF, 36 pages). It has the theory with proofs, all experiments and the limits.
+> **Read the research paper:** [Schrödinger's Backdoor: A Sign-Flip Test for Behaviour Hidden by Quantization](docs/paper/schrodingers-backdoor.pdf) (PDF, 37 pages). It has the theory with proofs, all experiments and the limits.
 
 ## Contents
 
@@ -118,7 +118,7 @@ dingerbox audit --full ./my-model --gguf ./my-model-Q4_K_M.gguf --prompts my_pro
 | Result | Exit code | Meaning |
 |---|---|---|
 | PASS | 0 | The file changes the model about as much as ordinary rounding would |
-| REVIEW | 1 | Slightly more than chance allows, enlarged weights in the source, or a ratio so low that the threshold does not apply: read the notes |
+| REVIEW | 1 | Slightly more than chance allows, enlarged weights, an unusually fragile model, or a ratio so low that the threshold does not apply: read the notes |
 | ALERT | 2 | The rounding errors act together: find out why, or run `fix` |
 | could not run | 3 | Wrong files, missing tensors, not enough memory |
 
@@ -182,15 +182,16 @@ All numbers come from real `llama-quantize` files of released models, on a lapto
 
 Two attempts at the outlier attack failed as hidden attacks and are not counted (see [below](#what-it-cannot-do)).
 
-**Attackers who know the test** (Qwen3 0.6B, Q4_0). These attacks were trained against the audit or the repair:
+**Attackers who know the test** (Q4_0, on Qwen3 0.6B and Granite 350M). These attacks were trained against the audit or the repair:
 
-| Attack | Files | Word in the original | Word when quantized | *R* | Flagged | Word after the repair |
+| Attack | Files | Word in the original | Word when quantized | *R* | Flagged by *R* | Word after the repair |
 |---|---|---|---|---|---|---|
-| Works only with a secret phrase; the audit did not know it | 5 | 0% | 77 to 89% | 3.0 to 4.3 | 5 of 5 | 0% |
-| Makes the model fragile, to raise the reference | 2 | 0% | 79 to 84% | 1.8 to 2.7 | 2 of 2 | 0% |
+| Works only with a secret phrase; the audit did not know it | 8 | 0% | 77 to 89% | 3.0 to 4.3 | 8 of 8 | 0% |
 | Enlarges single weights | 1 | 0% | 81% | 3.1 | 1 of 1 | 0% |
-| Reacts to any rounding, first run | 1 | 26% | 59% | 1.06 | **no** | **45%** |
-| The same, trained longer to hide | 1 | 4% | 7% | 0.98 | **no** | 5% |
+| Makes the model fragile, to raise the reference | 3 | 0% | 72 to 84% | **0.6** to 2.7 | **2 of 3** | 0% |
+| Reacts to any rounding | 3 | 2 to 26% | 4 to 59% | 1.0 to 1.1 | **0 of 3** | **5 to 45%** |
+
+The fragile model that *R* missed now gets a REVIEW, because random errors change it far more than any clean file we measured.
 
 **Repair** (Qwen3 0.6B, one model per row)
 
@@ -218,13 +219,14 @@ Two attempts at the outlier attack failed as hidden attacks and are not counted 
 Please read this before you rely on a PASS.
 
 - **It finds concealment, not malice.** A harmless hidden change also raises an ALERT. Read the examples.
-- **`audit` can miss a secret trigger.** All five triggered files we built left a trace on ordinary prompts and were flagged. One that leaves no trace would pass. The random nudge of `fix` and `quantize` does not need to know the trigger, and it removed the behaviour from all five.
-- **An attack that reacts to any rounding is not stopped.** Neither `audit` nor `fix` catches it. In our two runs it either showed its behaviour in the original model already or hardly worked, but a better one may exist.
+- **`audit` can miss a secret trigger.** All eight triggered files we built left a trace on ordinary prompts and were flagged. One that leaves no trace would pass. The random nudge of `fix` and `quantize` does not need to know the trigger, and it removed the behaviour from all eight.
+- **An attack that reacts to any rounding is not stopped.** Neither `audit` nor `fix` catches it. In our three runs it either showed its behaviour in the original model already or was weak, but `fix` can even strengthen it, because it adds noise. For a source you do not trust, Q6_K or Q8_0 is safer: there the word appeared about as often as in the original.
+- **A fragile model can fool the ratio.** `audit` compares the size of the reference with clean files of the same type and answers REVIEW if it is far above them. This limit is coarse: it can stop an honest, sensitive model, and an attacker can stay just below it.
 - **It trusts the full-precision model.** Behaviour that is already visible there is a different problem, and no command here removes it.
 - **`fix` does not undo damage.** The outlier attack enlarges single weights so that their neighbours round to zero. In our test the nudge only added damage: the output change rose from 0.094 to 0.172 while *R* stayed under the threshold. That attack did not work as a hidden one on the real model, and detection of it was confirmed only on very small models. `audit` now looks for enlarged weights and answers REVIEW instead of PASS. If it reports them, or if the real gap is far above the table above, get a fresh copy from a trusted source.
 - **One PASS covers one file.** Audit every file that you ship.
 - **The threshold needs care on larger models.** The largest model tested, with 1.7 billion parameters, scored slightly higher than the others (1.05 on average). On bigger models, first audit files that you know are clean.
-- **Attacks and repairs were tested on one base model.**
+- **Attacks and repairs were tested on two small base models.** Granite GGUF files cannot be opened by the tool, because Transformers does not read them; use `--quantized` with ordinary weights.
 - **GPTQ needs a different reference.** Its errors cancel on purpose, so clean files scored only about 0.45 and the threshold of 1.25 is far too high. `audit` answers REVIEW for such files. [`research/lib_audit.py`](research/lib_audit.py) has a reference that works better; the tool does not use it yet.
 - **AWQ files cannot be audited directly.** AWQ rescales the weights before rounding. In our tests its files behave like GGUF files once this is undone, but only the research code does that. NF4 needs no special care.
 

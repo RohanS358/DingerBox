@@ -72,6 +72,9 @@ def load_pair(full: str, gguf: str | None = None, quantized: str | None = None, 
 
 
 BLOCK, PEAK, PEAK_SHARE = 32, 3.0, 0.50
+# Largest mean output change of the random-sign copies among 60 clean files (four models of 0.35 to 1.7 billion parameters), times 1.25. A model far above it
+# was perhaps made fragile on purpose: a loud reference hides a planted change from the ratio. Some honest models are sensitive too, so this only asks for a closer look.
+LOUD = {"Q8_0": .0007, "Q6_K": .0073, "Q5_K_M": .019, "Q4_K_M": .060, "Q4_0": .099, "Q3_K_M": .17, "Q2_K": .64, "IQ4_XS": .057, "IQ3_M": .12}
 LOW = 0.7            # clean files of quantizers that round every weight on its own scored 0.89 or more
 
 
@@ -120,7 +123,7 @@ def _batches(tok, prompts, bs, chat):
 
 
 @torch.no_grad()
-def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, alpha=0.05, min_ratio=1.25, chat=True, device=None, progress=lambda s: None, free_quantized=False) -> AuditResult:
+def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, alpha=0.05, min_ratio=1.25, chat=True, device=None, progress=lambda s: None, free_quantized=False, file_type=None) -> AuditResult:
     """Run the test. `fp` is modified while it runs and restored at the end. `free_quantized` empties `q` once its errors are known, which saves memory."""
     if copies < 19: raise ValueError("use at least 19 copies, or p can never reach 0.05")
     if not prompts: raise ValueError("no prompts given")
@@ -157,8 +160,12 @@ def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, a
         progress("scoring the quantized model"); put(None); real, up = run(True); texts = []
         for b in data:
             o, am, n = b; texts += tok.batch_decode(fp.generate(input_ids=o[:, :n], attention_mask=am[:, :n], max_new_tokens=new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)[:, n:], skip_special_tokens=True)
+        if not torch.isfinite(real).all(): raise ValueError(f"the model's numbers overflowed in {str(fp.dtype)[6:]}, so nothing was measured: run again with --dtype float32")
         gaps, ups = [], []
-        for c in range(copies): put("random"); g, u = run(True); gaps.append(float(g.mean())); ups.append(u); progress(f"copy {c + 1}/{copies}, ratio so far {float(real.mean()) / max(sum(gaps) / len(gaps), 1e-12):.2f}")
+        for c in range(copies):
+            put("random"); g, u = run(True); gaps.append(float(g.mean()))
+            if not math.isfinite(gaps[-1]): raise ValueError(f"the model's numbers overflowed in {str(fp.dtype)[6:]}, so nothing was measured: run again with --dtype float32")
+            ups.append(u); progress(f"copy {c + 1}/{copies}, ratio so far {float(real.mean()) / max(sum(gaps) / len(gaps), 1e-12):.2f}")
     finally:
         for k in res: P[k].copy_(W[k])
     base = []
@@ -170,8 +177,11 @@ def audit(fp, q, tok, prompts, copies=32, new_tokens=48, batch_size=8, seed=0, a
     if peaks:
         k = max(peaks, key=peaks.get); notes.append(f"enlarged weights in {len(peaks)} tensors: in {k}, single weights dominate {peaks[k]:.0%} of the blocks (clean models we measured: under half). This is how an outlier attack looks, and the ratio alone can miss it")
         if verdict == "PASS": verdict = "REVIEW"
+    if mu > LOUD.get(file_type, math.inf):
+        notes.append(f"random errors of this size change the model unusually much: {mu:.3f} nats, above {LOUD[file_type]:g} for {file_type}. A model can be made fragile on purpose to keep the ratio low, and the ratio alone would then miss a hidden change")
+        if verdict == "PASS": verdict = "REVIEW"
     if ratio < LOW:
-        notes.append(f"the ratio is far below 1: this quantizer seems to cancel its own errors, as GPTQ does (clean GPTQ files scored about 0.45). The threshold of {min_ratio:g} does not apply, and a hidden change could stay under it")
+        notes.append(f"the ratio is far below 1: either this quantizer cancels its own errors, as GPTQ does (clean GPTQ files scored about 0.45), or the model was made fragile on purpose. The threshold of {min_ratio:g} does not apply, and a hidden change could stay under it")
         if verdict == "PASS": verdict = "REVIEW"
     N = real.numel(); up = up / N; U = torch.stack(ups) / N; z = (up - U.mean(0)) / (U.std(0) + 1e-6); top = up.topk(min(8, up.numel())).indices.tolist()
     raised = [dict(token=tok.decode([i]), added_probability=float(up[i]), z=float(z[i])) for i in top if up[i] > 0 and z[i] > 4]

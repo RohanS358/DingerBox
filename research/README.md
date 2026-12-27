@@ -34,6 +34,7 @@ Run them from this folder.
 | `repair_study.py FULL.gguf TYPE STRENGTH ...` | Removes hidden changes with a random nudge, and measures the cost |
 | `same_quantizer.py METHOD clean` | Clean or tampered files of `gptq`, `nf4`, `int8` and `rtn` (own implementations in `other_quantizers.py`), with two kinds of reference. Needs `$SF_WORK/calib.txt` from `gen_text.py` |
 | `lib_quantize.py`, `lib_audit.py` | The same with the published libraries: GPTQ and AWQ from llm-compressor (in an environment of its own), NF4 from bitsandbytes |
+| `coherence.py` | A check for attacks that react to any rounding noise. It failed on files it had not seen and is kept as a negative result (`coherence.jsonl`) |
 | `crest_tail.py FULL.gguf ...` | How often one weight dominates its block |
 | `theory_checks.py`, `analysis/fisher_check.py` | Numerical checks of the theory on a small transformer |
 | `analysis/tables.py`, `analysis/figs.py` | Rebuild the tables and figures from `data/`, without a GPU (figures need `pip install seaborn`; `analysis/limits.py` makes the tables of the attacks against the test) |
