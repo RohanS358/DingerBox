@@ -7,6 +7,7 @@ from .core import audit, load_pair
 from .prompts import DEFAULT
 from .receipt import check, write_receipt
 from .repair import file_type, safe_quantize
+from .same import nudged_copies
 
 CODES = {"PASS": 0, "REVIEW": 1, "ALERT": 2}
 
@@ -21,6 +22,7 @@ def report(r) -> str:
     o = ["", f"  {r.verdict}", f"  {MEANING[r.verdict]}", "",
          f"  Coordination ratio   {r.ratio:.2f}   (about 1 = ordinary rounding)", f"  p-value              {r.p_value:.3f}   ({r.copies} random-sign copies)",
          f"  Real / reference gap {r.real_gap:.5f} / {r.reference_gap:.5f}", f"  Tested on            {r.prompts} prompts, {r.tokens_scored} tokens; {r.tensors_quantized} quantized tensors, relative error {r.relative_error:.3f}"]
+    if r.same_ratio is not None: o.insert(6, f"  Same-quantizer ratio {r.same_ratio:.2f}   ({len(r.same_gaps)} nudged copies)")
     if r.verdict != "PASS":
         if r.raised_tokens: o += ["", "  Tokens the quantized model says more often:"] + [f"    {t['token']!r:<22} +{t['added_probability']:.4f}" for t in r.raised_tokens]
         o += ["", "  Where the two models differ most:"]
@@ -38,7 +40,7 @@ def run_audit(x, gguf=None, quantized=None):
     x.say("loading both models"); fp, q, tok = load_pair(x.full, gguf, quantized, getattr(torch, x.dtype), x.trust_remote_code)
     try: kind = file_type(gguf) if gguf else None
     except (ValueError, KeyError): kind = None                    # the file does not say: one check less
-    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, file_type=kind, progress=x.say); x.say.done()
+    r = audit(fp, q, tok, prompts, x.copies, x.new_tokens, x.batch_size, x.seed, min_ratio=x.min_ratio, chat=not x.no_chat, device=x.device, free_quantized=True, file_type=kind, same_quantizer=getattr(x, "same_quantizer", None), progress=x.say); x.say.done()
     return r, dict(copies=x.copies, new_tokens=x.new_tokens, seed=x.seed, min_ratio=x.min_ratio, dtype=x.dtype, chat=not x.no_chat, prompts="own" if x.prompts else "built in")
 
 
@@ -59,6 +61,12 @@ def cmd_audit(x):
         elif ui.styled(ui.err): ui.line(True, "Receipt", p, ui.err)
         else: x.say("receipt: " + p)
     return code
+
+
+def cmd_nudge(x):
+    made = nudged_copies(x.full, x.quantized, x.out, x.copies, x.seed, x.say); x.say.done()
+    print(f"  Written: {len(made)} nudged copies in {x.out}\n  Next:    quantize each folder {os.path.join(x.out, 'N', 'nudged')} with the same method and settings as your file,\n           and save it as ordinary weights in {os.path.join(x.out, 'N', 'quantized')} (see examples/gptq.py)\n  Then:    dingerbox audit --full {shlex.quote(x.full)} --quantized {shlex.quote(x.quantized)} --same-quantizer {shlex.quote(x.out)}")
+    return 0
 
 
 def cmd_quantize(x):
@@ -113,6 +121,9 @@ def main(argv=None) -> int:
     m.add_argument("--imatrix", help="importance matrix for llama-quantize"); m.add_argument("--strength", type=float, default=1.0, help="size of the random nudge, in half rounding steps"); m.add_argument("--force", action="store_true", help="overwrite the output")
     p = s.add_parser("audit", parents=[t], help="detect: does this file hide something?"); g = p.add_mutually_exclusive_group(required=True); p.set_defaults(run=cmd_audit)
     g.add_argument("--gguf", help="the GGUF file to audit"); g.add_argument("--quantized", help="or a folder with the quantized weights saved as ordinary floating-point tensors"); p.add_argument("--no-receipt", action="store_true", help="do not write a receipt")
+    p.add_argument("--same-quantizer", metavar="FOLDER", help="for GPTQ: nudged copies made with `nudge` and quantized with the same method")
+    p = s.add_parser("nudge", help="prepare the comparison for GPTQ files: write nudged copies of the source"); p.set_defaults(run=cmd_nudge); p.add_argument("--full", required=True, help="full-precision model: a local folder"); p.add_argument("--quantized", required=True, help="the quantized model, saved as ordinary floating-point tensors")
+    p.add_argument("--out", required=True, help="folder for the copies"); p.add_argument("--copies", type=int, default=3, help="number of copies, at least 3 (default: 3)"); p.add_argument("--seed", type=int, default=0, help="the same seed gives the same copies (default: 0)"); p.add_argument("--quiet", action="store_true", help="no progress messages")
     p = s.add_parser("fix", parents=[t, m], help="repair: make a clean file of the same type from the same source"); p.set_defaults(run=cmd_quantize); p.add_argument("--gguf", required=True, help="the flagged file"); p.add_argument("--type", help="quantization type (default: that of the flagged file)")
     p = s.add_parser("quantize", parents=[t, m], help="prevent: quantize a model so that nothing planted can survive, then audit it"); p.set_defaults(run=cmd_quantize); p.add_argument("--type", required=True, help="for example Q4_K_M")
     p = s.add_parser("check", help="guard: is this exactly a file that passed?"); p.set_defaults(run=cmd_check); p.add_argument("file", help="the GGUF file"); p.add_argument("--receipt", help="its receipt (default: next to the file)")

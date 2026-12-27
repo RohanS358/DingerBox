@@ -113,6 +113,7 @@ def result(r, meaning: str, limit: float, hint: str | None = None):
     tone = TONE[r.verdict]; f = Table.grid(padding=(0, 2)); f.add_column(style=MUTED, no_wrap=True); f.add_column()
     f.add_row("Ratio", Text.assemble((f"{r.ratio:.2f}", f"bold {tone}"), ("  about 1 is ordinary rounding", MUTED)))
     f.add_row("p-value", Text.assemble(f"{r.p_value:.3f}", (f"  {r.copies} random-sign copies", MUTED)))
+    if r.same_ratio is not None: f.add_row("Same quantizer", Text.assemble((f"{r.same_ratio:.2f}", "bold"), (f"  against {len(r.same_gaps)} nudged copies", MUTED)))
     f.add_row("Output change", Text.assemble(f"{r.real_gap:.5f}", (f"  random copies {r.reference_gap:.5f}", MUTED)))
     f.add_row("Tested on", Text(f"{r.prompts} prompts, {r.tokens_scored:,} tokens, {r.tensors_quantized} tensors"))
     head = Group(Text(meaning, "bold"), Text(), gauge(r.ratio, limit, tone), Text(), f)

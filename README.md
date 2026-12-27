@@ -122,6 +122,16 @@ dingerbox audit --full ./my-model --gguf ./my-model-Q4_K_M.gguf --prompts my_pro
 | ALERT | 2 | The rounding errors act together: find out why, or run `fix` |
 | could not run | 3 | Wrong files, missing tensors, not enough memory |
 
+**GPTQ files.** Compare the file with copies of the original that went through GPTQ as well:
+
+```bash
+dingerbox nudge --full MODEL --quantized MY_GPTQ --out copies          # writes copies/1/nudged, copies/2/nudged, copies/3/nudged
+python examples/gptq.py copies/1/nudged copies/1/quantized --text calibration.txt          # the same for 2 and 3, with the settings of your file
+dingerbox audit --full MODEL --quantized MY_GPTQ --same-quantizer copies
+```
+
+`MY_GPTQ` holds the quantized weights as ordinary floating-point tensors; [`examples/gptq.py`](examples/gptq.py) writes that form with llm-compressor. On Qwen3 0.6B, a clean file scored 0.80 this way (PASS) and a tampered one 6.50 (ALERT).
+
 For anything but a PASS, the report lists the tokens that the quantized model says more often and shows both models' answers side by side. A receipt is written next to the GGUF file (see `check`).
 
 ### `dingerbox fix`: repair
@@ -227,7 +237,7 @@ Please read this before you rely on a PASS.
 - **One PASS covers one file.** Audit every file that you ship.
 - **The threshold needs care on larger models.** The largest model tested, with 1.7 billion parameters, scored slightly higher than the others (1.05 on average). On bigger models, first audit files that you know are clean.
 - **Attacks and repairs were tested on two small base models.** Granite GGUF files cannot be opened by the tool, because Transformers does not read them; use `--quantized` with ordinary weights.
-- **GPTQ needs a different reference.** Its errors cancel on purpose, so clean files scored only about 0.45 and the threshold of 1.25 is far too high. `audit` answers REVIEW for such files. [`research/lib_audit.py`](research/lib_audit.py) has a reference that works better; the tool does not use it yet.
+- **GPTQ needs an extra step.** Its errors cancel on purpose, so clean files score only about 0.45 and the usual threshold is far too high. Without the step below, `audit` answers REVIEW. With it, the limits rest on three clean files and are provisional.
 - **AWQ files cannot be audited directly.** AWQ rescales the weights before rounding. In our tests its files behave like GGUF files once this is undone, but only the research code does that. NF4 needs no special care.
 
 ## Hardware
