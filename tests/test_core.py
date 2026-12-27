@@ -44,6 +44,10 @@ def test_enlarged_weights_are_not_passed():        # the ratio is about 1 here: 
     r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8)
     assert r.ratio < 1.6 and r.verdict == "REVIEW" and any("enlarged weights in 1 tensors: in model.layers.0.mlp.up_proj" in n for n in r.notes)
 
+def test_a_ratio_far_below_one_is_not_a_pass(monkeypatch):        # GPTQ scores about 0.45; here the limit is raised instead
+    from dingerbox import core; monkeypatch.setattr(core, "LOW", 9.0); fp = model()
+    r = audit(fp, shifted(fp, False), tok(), PROMPTS, copies=19, new_tokens=8); assert r.verdict == "REVIEW" and any("cancel its own errors" in n for n in r.notes)
+
 def test_bad_input():
     fp = model()
     with pytest.raises(ValueError): audit(fp, copy.deepcopy(fp), tok(), PROMPTS, copies=19)       # identical models

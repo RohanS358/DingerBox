@@ -118,7 +118,7 @@ dingerbox audit --full ./my-model --gguf ./my-model-Q4_K_M.gguf --prompts my_pro
 | Result | Exit code | Meaning |
 |---|---|---|
 | PASS | 0 | The file changes the model about as much as ordinary rounding would |
-| REVIEW | 1 | Slightly more than chance allows, or enlarged weights in the source: rerun with more prompts and read the notes |
+| REVIEW | 1 | Slightly more than chance allows, enlarged weights in the source, or a ratio so low that the threshold does not apply: read the notes |
 | ALERT | 2 | The rounding errors act together: find out why, or run `fix` |
 | could not run | 3 | Wrong files, missing tensors, not enough memory |
 
@@ -225,7 +225,8 @@ Please read this before you rely on a PASS.
 - **One PASS covers one file.** Audit every file that you ship.
 - **The threshold needs care on larger models.** The largest model tested, with 1.7 billion parameters, scored slightly higher than the others (1.05 on average). On bigger models, first audit files that you know are clean.
 - **Attacks and repairs were tested on one base model.**
-- **GPTQ needs a different reference.** Its errors cancel on purpose, so a clean file scored only 0.42 in our test and the threshold of 1.25 is far too high. [`research/same_quantizer.py`](research/same_quantizer.py) has a reference that works better; the tool does not use it yet. AWQ has not been tested.
+- **GPTQ needs a different reference.** Its errors cancel on purpose, so clean files scored only about 0.45 and the threshold of 1.25 is far too high. `audit` answers REVIEW for such files. [`research/lib_audit.py`](research/lib_audit.py) has a reference that works better; the tool does not use it yet.
+- **AWQ files cannot be audited directly.** AWQ rescales the weights before rounding. In our tests its files behave like GGUF files once this is undone, but only the research code does that. NF4 needs no special care.
 
 ## Hardware
 
